@@ -75,7 +75,7 @@ jobs:
         cache-to: type=gha,mode=max,scope=${{ matrix.image }}
         provenance: mode=max
         sbom: true
-        no-cache: ${{ github.event_name == 'schedule' || inputs.force_rebuild }}
+        no-cache: ${{ github.event_name == 'schedule' || inputs.force_rebuild || false }}
     - name: Smoke-test both published platforms
       env:
         IMAGE: augustobr/${{ matrix.image }}
@@ -101,3 +101,4 @@ jobs:
         \ imagetools create --tag \"${IMAGE}:latest\" \"${IMAGE}@${DIGEST}\"\nactual=$(docker buildx imagetools inspect \"\
         ${IMAGE}:latest\" --format '{{json .Manifest}}' | jq -er .digest)\n[[ \"$actual\" == \"$DIGEST\" ]]\n"
     needs: verify
+
