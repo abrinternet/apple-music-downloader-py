@@ -11,11 +11,69 @@ permissions:
   contents: read
 jobs:
   tests:
-    runs-on: ${{ fromJSON(vars.ACTIONS_RUNNER_POLICY || 
-      '{"linux":["ubuntu-24.04"],"arm64":["ubuntu-24.04-arm"],"x64":["ubuntu-24.04"],"hosted":true}').linux }}
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-tests
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15.0-beta.3']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install requested Python with uv
+        env:
+          REQUESTED_PYTHON: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          # actions/setup-python cannot install Python on the CodeBuild
+          # Amazon Linux images: the python-versions manifest has no amzn
+          # builds at all. uv downloads a prebuilt CPython
+          # (python-build-standalone) for the exact requested version,
+          # including prereleases named explicitly (e.g. 3.15.0-beta.3).
+          # The interpreter is exposed as `python` by prepending the
+          # bin/ dir of a venv built from it to PATH. Two details matter:
+          # (1) a venv python accepts `pip install`, while the raw
+          # uv-managed interpreter refuses it (PEP 668,
+          # externally-managed-environment) -- and the later steps
+          # (pip-audit, the project checks) install into that `python`;
+          # (2) a plain `python` symlink does NOT activate the venv:
+          # CPython only detects the venv when `python` is invoked as
+          # $venv/bin/python, so the venv bin dir itself must be on PATH.
+          # NOTE: $GITHUB_PATH only affects LATER steps, so the PATH
+          # export below must happen in THIS step, before the guard
+          # runs `python` -- otherwise the guard sees the preinstalled
+          # Python 3.14.10 instead of the requested version.
+          python3 -m pip install --disable-pip-version-check uv==0.13.9
+          uv --version
+          uv python install "$REQUESTED_PYTHON"
+          interpreter="$(uv python find "$REQUESTED_PYTHON")"
+          echo "Requested $REQUESTED_PYTHON -> $interpreter"
+          "$interpreter" --version
+          venv="$HOME/.uv-python-venv"
+          rm -rf "$venv"
+          "$interpreter" -m venv "$venv"
+          export PATH="$venv/bin:$PATH"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          command -v python
+          python --version
+          python -m pip --version
+          REQUESTED_PYTHON="$REQUESTED_PYTHON" python - <<'PY'
+          import os, re, sys
+          req = os.environ["REQUESTED_PYTHON"]
+          def norm(v):
+              v = v.lower()
+              repl = {"alpha": "a", "beta": "b", "candidate": "rc", "rc": "rc", "preview": "rc", "pre": "rc"}
+              return re.sub(r"-(alpha|beta|candidate|rc|preview|pre)\.?", lambda m: repl[m.group(1)], v)
+          req_n = norm(req)
+          ver = sys.version.split()[0]
+          if req_n.count(".") >= 2:
+              assert ver == req_n, f"expected Python {req_n}, got {ver}"
+          else:
+              assert ver.startswith(req_n + "."), f"expected Python {req_n}.x, got {ver}"
+          print(f"Python version guard passed: requested {req} -> running {ver}")
+          PY
+
       - name: Install runtime and test dependencies
         run: python -m pip install -e '.[dev]'
       - name: Run acceptance and regression tests
