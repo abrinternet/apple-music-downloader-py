@@ -1,0 +1,36 @@
+self-hosted-runner:
+  labels:
+    - teste
+    - abrinternet-cve-remediation-required
+    - abrinternet-dependabot-validate-prepare
+    - abrinternet-dependabot-validate-result
+    - abrinternet-dependabot-validate-validate
+    - abrinternet-fleet-remediation-prepare
+    - abrinternet-fleet-remediation-remediate
+    - abrinternet-fleet-remediation-required
+    - abrinternet-fleet-remediation-scan
+    - abrinternet-fleet-remediation-summary
+    - abrinternet-fleet-scout-prepare
+    - abrinternet-fleet-scout-required
+    - abrinternet-fleet-scout-scan
+    - abrinternet-lint
+    - abrinternet-lint-contract
+    - abrinternet-python-docker-build
+    - abrinternet-python-docker-dependency-review
+    - abrinternet-python-docker-promote
+    - abrinternet-python-docker-publication-required
+    - abrinternet-python-docker-publish
+    - abrinternet-python-docker-python
+    - abrinternet-python-docker-registry
+    - abrinternet-python-docker-required
+    - abrinternet-python-docker-verify-published
+    - abrinternet-python-docker-workflow-security
+    - abrinternet-runner-routing-verify
+    - abrinternet-scout-check
+    - abrinternet-security-audit
+    - apple-music-downloader-py-dependabot-validate-prepare
+    - apple-music-downloader-py-dependabot-validate-result
+    - apple-music-downloader-py-dependabot-validate-validate
+    - apple-music-downloader-py-docker-release
+    - apple-music-downloader-py-docker-verify
+    - apple-music-downloader-py-tests
