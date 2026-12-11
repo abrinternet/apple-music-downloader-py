@@ -17,22 +17,76 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-docker-verify
     timeout-minutes: 20
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-      with:
-        python-version: '3.12'
+    - name: Install requested Python with uv
+      env:
+        REQUESTED_PYTHON: '3.12'
+      run: |
+        set -euo pipefail
+        # actions/setup-python cannot install Python on the CodeBuild
+        # Amazon Linux images: the python-versions manifest has no amzn
+        # builds at all. uv downloads a prebuilt CPython
+        # (python-build-standalone) for the exact requested version,
+        # including prereleases named explicitly (e.g. 3.15.0-beta.3).
+        # The interpreter is exposed as `python` by prepending the
+        # bin/ dir of a venv built from it to PATH. Two details matter:
+        # (1) a venv python accepts `pip install`, while the raw
+        # uv-managed interpreter refuses it (PEP 668,
+        # externally-managed-environment) -- and the later steps
+        # (pip-audit, the project checks) install into that `python`;
+        # (2) a plain `python` symlink does NOT activate the venv:
+        # CPython only detects the venv when `python` is invoked as
+        # $venv/bin/python, so the venv bin dir itself must be on PATH.
+        # NOTE: $GITHUB_PATH only affects LATER steps, so the PATH
+        # export below must happen in THIS step, before the guard
+        # runs `python` -- otherwise the guard sees the preinstalled
+        # Python 3.14.10 instead of the requested version.
+        python3 -m pip install --disable-pip-version-check uv==0.13.9
+        uv --version
+        uv python install "$REQUESTED_PYTHON"
+        interpreter="$(uv python find "$REQUESTED_PYTHON")"
+        echo "Requested $REQUESTED_PYTHON -> $interpreter"
+        "$interpreter" --version
+        venv="$HOME/.uv-python-venv"
+        rm -rf "$venv"
+        "$interpreter" -m venv "$venv"
+        export PATH="$venv/bin:$PATH"
+        echo "$venv/bin" >> "$GITHUB_PATH"
+        command -v python
+        python --version
+        python -m pip --version
+        REQUESTED_PYTHON="$REQUESTED_PYTHON" python - <<'PY'
+        import os, re, sys
+        req = os.environ["REQUESTED_PYTHON"]
+        def norm(v):
+            v = v.lower()
+            repl = {"alpha": "a", "beta": "b", "candidate": "rc", "rc": "rc", "preview": "rc", "pre": "rc"}
+            return re.sub(r"-(alpha|beta|candidate|rc|preview|pre)\.?", lambda m: repl[m.group(1)], v)
+        req_n = norm(req)
+        ver = sys.version.split()[0]
+        if req_n.count(".") >= 2:
+            assert ver == req_n, f"expected Python {req_n}, got {ver}"
+        else:
+            assert ver.startswith(req_n + "."), f"expected Python {req_n}.x, got {ver}"
+        print(f"Python version guard passed: requested {req} -> running {ver}")
+        PY
+
     - name: Run acceptance tests
       run: 'python -m pip install -e ''.[dev]''
 
         python -m pytest -q'
   release:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-docker-release
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -88,6 +142,14 @@ jobs:
         \ \"$platform\" --entrypoint /bin/sh \"${IMAGE}@${child}\" -ec \"$SMOKE\"\ndone\n"
     - name: Use direct registry access for mutable release tags
       uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e
+    - name: Ensure GitHub CLI
+      run: |
+        set -euo pipefail
+        if ! command -v gh >/dev/null 2>&1; then
+          curl -sL https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_amd64.tar.gz | tar -xz
+          mv gh_2.106.1_linux_amd64/bin/gh /usr/local/bin/
+          rm -rf gh_2.106.1_linux_amd64
+        fi
     - name: Promote current verified revision
       env:
         GH_TOKEN: ${{ github.token }}
@@ -101,4 +163,3 @@ jobs:
         \ imagetools create --tag \"${IMAGE}:latest\" \"${IMAGE}@${DIGEST}\"\nactual=$(docker buildx imagetools inspect \"\
         ${IMAGE}:latest\" --format '{{json .Manifest}}' | jq -er .digest)\n[[ \"$actual\" == \"$DIGEST\" ]]\n"
     needs: verify
-
