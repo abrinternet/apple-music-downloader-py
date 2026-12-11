@@ -31,6 +31,8 @@ self-hosted-runner:
     - apple-music-downloader-py-dependabot-validate-prepare
     - apple-music-downloader-py-dependabot-validate-result
     - apple-music-downloader-py-dependabot-validate-validate
+    - apple-music-downloader-py-docker-promote
     - apple-music-downloader-py-docker-release
+    - apple-music-downloader-py-docker-smoke
     - apple-music-downloader-py-docker-verify
     - apple-music-downloader-py-tests
