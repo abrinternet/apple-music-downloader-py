@@ -21,8 +21,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    runs-on: ${{ fromJSON(vars.ACTIONS_RUNNER_POLICY || '{"linux":["ubuntu-24.04"],"x64":["ubuntu-24.04"],"hosted":true}').linux 
-      }}
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-dependabot-validate-prepare
     timeout-minutes: 5
     permissions:
       contents: read
@@ -57,8 +58,9 @@ jobs:
           core.setOutput('go',String(files.some(f=>/go\.(mod|sum)$/.test(f.filename))));
   validate:
     needs: prepare
-    runs-on: ${{ needs.prepare.outputs.android == 'true' && fromJSON(vars.ACTIONS_RUNNER_POLICY || '{"x64":["ubuntu-24.04"]}').x64
-      || fromJSON(vars.ACTIONS_RUNNER_POLICY || '{"linux":["ubuntu-24.04"]}').linux }}
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-dependabot-validate-validate
     if: ${{ needs.prepare.outputs.android != 'true' || fromJSON(vars.ACTIONS_RUNNER_POLICY || '{"hosted":true}').hosted }}
     timeout-minutes: 55
     permissions:
@@ -83,9 +85,14 @@ jobs:
       env:
         EXPECTED_BASE: ${{ inputs.base }}
       run: git -c user.name=dependency-validation -c user.email=validation@localhost merge --no-commit --no-ff "$EXPECTED_BASE"
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-      with:
-        python-version: '3.14'
+    - name: Use system Python 3.14
+      run: |
+        python3 --version
+        python3 -m pip --version || python3 -m ensurepip --upgrade
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$(command -v python3)" "$HOME/.local/bin/python"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        python --version
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
       if: needs.prepare.outputs.node == 'true'
       with:
@@ -180,8 +187,9 @@ jobs:
     - prepare
     - validate
     if: ${{ always() }}
-    runs-on: ${{ fromJSON(vars.ACTIONS_RUNNER_POLICY || '{"linux":["ubuntu-24.04"],"x64":["ubuntu-24.04"],"hosted":true}').linux 
-      }}
+    runs-on:
+      - codebuild-abrinternet-linux-runner-${{ github.run_id }}-${{ github.run_attempt }}
+      - apple-music-downloader-py-dependabot-validate-result
     timeout-minutes: 3
     permissions: {}
     steps:
