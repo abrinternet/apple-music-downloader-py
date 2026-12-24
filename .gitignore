@@ -16,3 +16,6 @@ go-compare/
 secrets/
 downloads/
 **/manifest-*.json
+
+# saida padrao do downloader (midia baixada nunca entra no Git)
+AM-DL-AAC downloads/
